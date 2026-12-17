@@ -1,0 +1,29 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; worker-src blob: 'self'; connect-src 'none'; img-src 'self' data: blob:;"><style>html,body,#chart{margin:0;width:100%;height:100%;overflow:hidden;background:transparent}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;touch-action:none}
+/* Scoped to the approved live detail screen. Vela retains all native legend controls.
+   The pinned 0.10.20 renderer reserves TIME_AXIS_H=22 CSS px. Move ONLY that
+   strip below the non-scrollable host viewport; the plot gains those 22 px.
+   Keep the full right axis and all plot hit-testing; OHLC shows cursor time. */
+body.qihui-detail{position:relative;overflow:hidden}
+.qihui-detail #chart{position:absolute;top:0;left:0;height:calc(100% + 22px)}
+.qihui-detail [data-vela-pane]{flex-direction:row!important;flex-wrap:wrap!important;align-items:center!important;column-gap:4px!important;row-gap:0!important;font-size:10px!important;width:100%;box-sizing:border-box;padding-right:24px}
+.qihui-detail [data-vela-pane]>div{flex:0 1 auto;min-width:0;max-width:100%!important;margin-left:0!important;padding:2px 3px!important}
+.qihui-detail [data-vela-pane]>div>div{flex-basis:auto}
+.qihui-detail [data-vela-pane]>div>span:first-child>span:first-child{font-weight:400!important}
+.qihui-detail .vela-ind-fold{position:absolute;right:0;top:0;margin-top:0!important;border-color:transparent!important}
+.qihui-detail [data-vela-pane-at-top]{top:0!important}
+/* Hide only Vela's native pane hover toolbar, in every theme.
+   Selected collapse/maximize chips remain available to restore an existing pane state.
+   Hidden siblings keep their native slots but cannot intercept touches. */
+#chart div:has(> button.vela-pc-btn):not(:has(> button.vela-pc-on)){display:none!important}
+#chart div:has(> button.vela-pc-on){background:transparent!important;pointer-events:none!important}
+#chart div:has(> button.vela-pc-on)>button.vela-pc-btn:not(.vela-pc-on){visibility:hidden!important;pointer-events:none!important}
+#chart button.vela-pc-on{pointer-events:auto!important}
+#qihui-ohlc{position:absolute;z-index:12;pointer-events:none;box-sizing:border-box;min-width:80px;max-width:45%;padding:6px 8px;border-radius:5px;font-size:11px;line-height:21px;font-variant-numeric:tabular-nums;display:grid;grid-template-columns:auto auto;column-gap:8px;user-select:none;-webkit-user-select:none}
+#qihui-ohlc[hidden]{display:none!important}
+#qihui-ohlc time{grid-column:1/-1;line-height:18px;text-align:center;white-space:nowrap;font-size:10px;color:var(--ohlc-muted)}
+#qihui-ohlc .key{color:var(--ohlc-muted)}
+#qihui-ohlc [data-value],#qihui-ohlc .study-value{text-align:right;white-space:nowrap}
+#qihui-ohlc [data-indicators]{display:contents}
+#qihui-ohlc .key{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#qihui-ohlc{max-width:48%;max-height:75%;overflow:hidden}
+</style></head><body><div id="chart"></div><aside id="qihui-ohlc" hidden aria-label="K线信息"><time></time><span class="key">开</span><span data-value="open"></span><span class="key">高</span><span data-value="high"></span><span class="key">低</span><span data-value="low"></span><span class="key">收</span><span data-value="close"></span><div data-indicators></div></aside><script src="vela.global.min.js"></script><script src="bridge.js"></script></body></html>

@@ -1,0 +1,78 @@
+name: Standalone package candidate
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate independent gateway syntax and source
+        run: |
+          python -m compileall -q standalone
+          python -m pip install -r standalone/requirements.txt
+          python -m pip install httpx pytest
+          python -m pytest -q standalone/test_gateway.py
+      - name: Build identical pinned Vela and Web resources
+        run: |
+          node --check Experiments/FuturesWeb/browser-test.cjs
+          bash scripts/prepare-vela.sh
+          node Experiments/VelaDemo/bridge-test.cjs
+          WEB_OUT="$PWD/standalone/web" bash Experiments/FuturesWeb/build.sh
+          cmp Experiments/FuturesWeb/brt.pine standalone/web/brt.pine
+          cmp Experiments/FuturesWeb/macd.pine standalone/web/macd.pine
+      - name: Actual Chromium regression
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-browser" --no-audit --no-fund playwright-core@1.51.1
+          node "$RUNNER_TEMP/web-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
+          PLAYWRIGHT_CORE="$RUNNER_TEMP/web-browser/node_modules/playwright-core" WEB_TEST_ARTIFACTS="$RUNNER_TEMP/web-evidence" node Experiments/FuturesWeb/browser-test.cjs "$PWD/standalone/web"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-static
+          path: standalone/web/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standalone-linux-candidate
+          path: |
+            standalone/
+            README.md
+          if-no-files-found: error
+  windows:
+    needs: static
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/download-artifact@v4
+        with:
+          name: standalone-static
+          path: standalone/web
+      - name: Install exact SDK and package runtime
+        run: |
+          python -m pip install -r standalone/requirements.txt
+          python -m pip install pyinstaller==6.12.0
+          python -c "from tqsdk import TqApi, TqAuth, TqSim; from fastapi.sse import EventSourceResponse; print('SDK_IMPORT_OK')"
+      - name: Build Windows portable executable
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --console --name Qihui --paths standalone --collect-all tqsdk --copy-metadata tqsdk --add-data "standalone/web;web" standalone/launcher.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & .\dist\Qihui\Qihui.exe --help
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item README.md dist/Qihui/README.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qihui-Windows-portable-candidate
+          path: dist/Qihui/

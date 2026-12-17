@@ -1,0 +1,213 @@
+// This work is licensed under CC BY-SA 4.0
+// https://creativecommons.org/licenses/by-sa/4.0/
+// © Uptrick
+// Modified: BRT — independent regime dashboard colors
+//@version=6
+indicator("BRT", shorttitle="BRT", overlay=true, behind_chart=false, max_labels_count=500)
+
+// ===== 贝叶斯引擎 =====
+src = input.source(close, "数据源")
+volLen = input.int(16, "波动周期", minval=5)
+structureLen = input.int(8, "结构周期", minval=3)
+transition = input.float(0.035, "状态转换率", minval=0.001, maxval=0.1, step=0.001)
+drift = input.float(0.40, "方向漂移", minval=0.05, maxval=1.0, step=0.05)
+clip = input.float(3.0, "异常值限制", minval=1.0, step=0.5)
+confidence = input.float(0.75, "趋势确认阈值", minval=0.51, maxval=0.99, step=0.01)
+structureThreshold = input.float(0.40, "结构确认阈值", minval=0.0, step=0.05)
+confirmBars = input.int(1, "确认K线数量", minval=1)
+allowNeutralExit = input.bool(false, "概率回归50%时退出趋势(转中性)")
+
+// ===== 通道参数 =====
+visualLen = input.int(13, "基线周期", minval=1)
+atrLength = input.int(14, "ATR周期", minval=1)
+upperMult = input.float(1.5, "上轨倍数", minval=0.1)
+lowerMult = input.float(1.5, "下轨倍数", minval=0.1)
+outerBandSmooth = input.int(5, "通道平滑", minval=1)
+outerTransparency = input.int(70, "外侧透明度", minval=0, maxval=100)
+innerTransparency = input.int(100, "内侧透明度", minval=0, maxval=100)
+
+// ===== 显示设置 =====
+showSignals = input.bool(true, "显示趋势信号")
+showBandBreak = input.bool(true, "显示通道破位警示 (×)")
+showTable = input.bool(true, "显示信息面板")
+tablePosInput = input.string("左下", "面板位置", options=["左下", "右下", "右上", "左上"])
+signalDistance = input.float(0.25, "标签距离", minval=0.05, step=0.05)
+bullColor = input.color(#FF4D4F, "多头颜色")
+bearColor = input.color(#00C087, "空头颜色")
+neutralColor = input.color(#80828B, "中性颜色")
+
+// ===== 贝叶斯概率（收盘确认） =====
+logPrice = src > 0 ? math.log(src) : na
+ret = ta.change(logPrice)
+variance = ta.ema(ret * ret, volLen)
+sigma = math.sqrt(math.max(nz(variance[1], variance), 1e-12))
+z = math.max(-clip, math.min(clip, ret / sigma))
+
+var float bullProb = 0.5
+
+if barstate.isconfirmed and not na(z)
+    prior = transition + (1.0 - 2.0 * transition) * bullProb
+    likelihood = math.exp(2.0 * drift * z)
+    numerator = prior * likelihood
+    bullProb := math.max(0.000001, math.min(0.999999, numerator / (numerator + 1.0 - prior)))
+
+bearProb = 1.0 - bullProb
+
+// ===== 价格结构（收盘确认） =====
+displacement = logPrice - logPrice[structureLen]
+realizedVolatility = math.sqrt(math.sum(ret * ret, structureLen))
+rawStructure = displacement / math.max(realizedVolatility, 1e-10)
+
+var float structure = na
+
+if barstate.isconfirmed
+    structure := rawStructure
+
+ready = bar_index >= math.max(volLen, structureLen) and not na(structure) and not na(z)
+
+bullCondition = ready and bullProb >= confidence and structure >= structureThreshold
+bearCondition = ready and bearProb >= confidence and structure <= -structureThreshold
+
+// ===== 趋势状态机 =====
+var int trend = 0
+var int bullCount = 0
+var int bearCount = 0
+
+bool newLong = false
+bool newShort = false
+
+if barstate.isconfirmed
+    bullCount := bullCondition ? math.min(bullCount + 1, confirmBars) : 0
+    bearCount := bearCondition ? math.min(bearCount + 1, confirmBars) : 0
+
+    if bullCount >= confirmBars and trend != 1
+        trend := 1
+        newLong := true
+    else if bearCount >= confirmBars and trend != -1
+        trend := -1
+        newShort := true
+    else if allowNeutralExit
+        if (trend == 1 and bullProb < 0.50) or (trend == -1 and bearProb < 0.50)
+            trend := 0
+
+bullish = trend == 1
+bearish = trend == -1
+
+trendColor = bullish ? bullColor : bearish ? bearColor : neutralColor
+
+// ===== 趋势通道（实时变化） =====
+basis = math.exp(ta.ema(logPrice, visualLen))
+safeATR = math.max(ta.atr(atrLength), syminfo.mintick)
+
+smoothUpper = ta.ema(basis + safeATR * upperMult, outerBandSmooth)
+smoothLower = ta.ema(basis - safeATR * lowerMult, outerBandSmooth)
+
+upperBand = math.max(smoothUpper, basis + syminfo.mintick)
+lowerBand = math.min(smoothLower, basis - syminfo.mintick)
+
+plot(basis, "趋势基线", color=trendColor, linewidth=2)
+
+pUpper = plot(bearish ? upperBand : na, "空头上轨", color=color.new(bearColor, 40), style=plot.style_linebr)
+
+pLower = plot(bullish ? lowerBand : na, "多头下轨", color=color.new(bullColor, 40), style=plot.style_linebr)
+
+pBear = plot(bearish ? basis : na, "空头填充基线", display=display.none, editable=false)
+
+pBull = plot(bullish ? basis : na, "多头填充基线", display=display.none, editable=false)
+
+fill(pUpper, pBear, bearish ? upperBand : na, bearish ? basis : na, color.new(bearColor, outerTransparency), color.new(bearColor, innerTransparency), fillgaps=false)
+
+fill(pBull, pLower, bullish ? basis : na, bullish ? lowerBand : na, color.new(bullColor, innerTransparency), color.new(bullColor, outerTransparency), fillgaps=false)
+
+// ===== 通道破位检测 =====
+crossUnderLower = ta.crossunder(close, lowerBand)
+crossOverUpper = ta.crossover(close, upperBand)
+
+bullBreak = barstate.isconfirmed and bullish and not newLong and crossUnderLower
+bearBreak = barstate.isconfirmed and bearish and not newShort and crossOverUpper
+
+plotchar(showBandBreak and bullBreak ? lowerBand - safeATR * 0.15 : na, title="多头下轨破位", char="×", location=location.absolute, color=bullColor, size=size.tiny)
+
+plotchar(showBandBreak and bearBreak ? upperBand + safeATR * 0.15 : na, title="空头上轨突破", char="×", location=location.absolute, color=bearColor, size=size.tiny)
+
+// ===== 极简多空标签 =====
+signalGap = math.max(nz(safeATR, high - low) * signalDistance, syminfo.mintick)
+
+if showSignals and newLong
+    label.new(bar_index, low - signalGap, "多", style=label.style_label_up, color=bullColor, textcolor=color.white, size=size.tiny)
+
+if showSignals and newShort
+    label.new(bar_index, high + signalGap, "空", style=label.style_label_down, color=bearColor, textcolor=color.white, size=size.tiny)
+
+// ===== 信息面板：趋势状态 =====
+string panelState = "中性 · 观望"
+
+if bullish
+    if bullCondition
+        panelState := "多头 · 强势"
+    else if bullProb >= 0.50 and structure >= 0
+        panelState := "多头 · 弱势"
+    else
+        panelState := "多头 · 承压"
+else if bearish
+    if bearCondition
+        panelState := "空头 · 强势"
+    else if bearProb >= 0.50 and structure <= 0
+        panelState := "空头 · 弱势"
+    else
+        panelState := "空头 · 承压"
+
+stateColor = trendColor
+
+// ===== 信息面板：概率独立配色 =====
+probBull = bullProb >= bearProb
+probName = probBull ? "多头概率" : "空头概率"
+probValue = math.max(bullProb, bearProb)
+
+// 55%以内为中性色，仅影响显示
+probColor = probValue <= 0.55 ? neutralColor : probBull ? bullColor : bearColor
+
+// ===== 信息面板：结构方向与强度 =====
+absStructure = math.abs(structure)
+
+structDir = structure > 0 ? "多头" : structure < 0 ? "空头" : "中性"
+
+structGrade = absStructure < 0.40 ? "很弱" :
+              absStructure < 0.80 ? "弱" :
+              absStructure < 1.20 ? "一般" :
+              absStructure < 1.80 ? "强" : "很强"
+
+structureText = na(structure) ? "—" : structDir + " · " + structGrade
+
+// 结构颜色独立于趋势及概率
+structColor = na(structure) ? neutralColor : structure > 0 ? bullColor : structure < 0 ? bearColor : neutralColor
+
+// ===== 信息面板位置 =====
+tablePos = switch tablePosInput
+    "左下" => position.bottom_left
+    "右下" => position.bottom_right
+    "右上" => position.top_right
+    => position.top_left
+
+var table panel = table.new(tablePos, 2, 3, bgcolor=color.new(color.black, 100), frame_width=0, border_width=0)
+
+// ===== 三行独立配色 =====
+f_row(int row, string name, string value, color rowColor) =>
+    table.cell(panel, 0, row, name, bgcolor=row == 0 ? color.white : rowColor, text_color=row == 0 ? #222222 : color.white, text_size=size.small, text_halign=text.align_left)
+    table.cell(panel, 1, row, value, bgcolor=color.new(rowColor, 18), text_color=color.white, text_size=size.small, text_halign=text.align_right)
+
+if barstate.islast
+    table.clear(panel, 0, 0, 1, 2)
+    if showTable
+        f_row(0, "趋势状态", panelState, stateColor)
+        f_row(1, probName, str.tostring(probValue * 100, "0.0") + "%", probColor)
+        f_row(2, "价格结构", structureText, structColor)
+
+// ===== 趋势提醒 =====
+alertcondition(newLong, "BRT 多", "{{ticker}} ({{interval}}) BRT 转为多头")
+
+alertcondition(newShort, "BRT 空", "{{ticker}} ({{interval}}) BRT 转为空头")
+
+alertcondition(newLong or newShort, "BRT 趋势切换", "{{ticker}} ({{interval}}) BRT 趋势方向切换")
+
+alertcondition(bullBreak or bearBreak, "BRT 通道破位", "{{ticker}} ({{interval}}) BRT 价格突破趋势通道外轨")

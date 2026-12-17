@@ -1,0 +1,144 @@
+//@version=6
+indicator("MACD 流焰", overlay=false)
+
+// ===== 参数 =====
+fast          = input.int(12, "快线", minval=1)
+slow          = input.int(26, "慢线", minval=1)
+signal        = input.int(9,  "信号线", minval=1)
+
+showDiv       = input.bool(true, "顶底背离")
+divZeroFilter = input.bool(true, "背离仅在零轴有效区触发 (DIF过滤)")
+showSun       = input.bool(true, "日月信号")
+showWave      = input.bool(true, "红二波")
+waveRetrace   = input.float(0.35, "红二波最大回踩比例", minval=0.05, maxval=0.95, step=0.05)
+waveBounce    = input.float(0.05, "红二波最小反弹增量", minval=0.01, maxval=0.50, step=0.01)
+showGlow      = input.bool(true, "火焰柔光")
+showBars      = input.bool(true, "火焰纹理")
+
+// ===== MACD 计算 =====
+dif  = ta.ema(close, fast) - ta.ema(close, slow)
+dea  = ta.ema(dif, signal)
+macd = (dif - dea) * 2
+
+fire = macd > 0
+ice  = macd < 0
+
+// ===== 冰火配色 (外观冻结) =====
+fireEdge = #FFAE45
+fireBody = #FF4318
+fireRoot = #A80020
+
+iceEdge  = #65EFFF
+iceBody  = #008CFF
+iceRoot  = #142BD0
+
+// ===== 渐变锚点与填充 =====
+pZero = plot(0, "ZERO", color=color.new(#808080, 75), linewidth=1, display=display.pane)
+pFire = plot(fire ? macd : 0, "F", color=color.new(fireBody, 100), display=display.none)
+pIce  = plot(ice  ? macd : 0, "I", color=color.new(iceBody, 100),  display=display.none)
+
+fill(pFire, pZero, math.max(macd, 0), 0, color.new(fireBody, 25), color.new(fireRoot, 100), title="Fire")
+fill(pZero, pIce,  0, math.min(macd, 0), color.new(iceRoot, 100), color.new(iceBody, 25),   title="Ice")
+
+// ===== 纹理、柔光与轮廓 =====
+plot(showBars ? macd : na, "Texture", color=fire ? color.new(#FF6633, 76) : color.new(#33BBFF, 76), style=plot.style_histogram, linewidth=1, display=display.pane)
+plot(showGlow ? macd : na, "Glow1",   color=fire ? color.new(fireBody, 93) : color.new(iceBody, 93), linewidth=7, display=display.pane)
+plot(showGlow ? macd : na, "Glow2",   color=fire ? color.new(fireEdge, 84) : color.new(iceEdge, 84), linewidth=4, display=display.pane)
+plot(macd, "MACD", color=fire ? fireEdge : iceEdge, linewidth=1)
+
+// ===== DIF & DEA =====
+plot(dif, "DIF", color=#FF9D22, linewidth=1)
+plot(dea, "DEA", color=#22CFFF, linewidth=1)
+
+// ===== 金叉死叉 (仅收盘确认) =====
+jc = ta.crossover(dif, dea) and barstate.isconfirmed
+sc = ta.crossunder(dif, dea) and barstate.isconfirmed
+
+// ===== 波段极值追踪 (严格隔离交叉边界) =====
+var float runH  = na
+var float runL  = na
+var float runMH = na
+var float runML = na
+
+var float lastH  = na
+var float lastMH = na
+var float lastL  = na
+var float lastML = na
+var bool  seenJC = false
+var bool  seenSC = false
+
+// 死叉确认：归档上一波红柱极值 (runH[1] / runMH[1])，并开启新空头波段
+float prevWaveH  = nz(runH[1], high)
+float prevWaveMH = nz(runMH[1], macd)
+float prevWaveL  = nz(runL[1], low)
+float prevWaveML = nz(runML[1], macd)
+
+// ===== 顶底背离 (DIF 零轴过滤 + 严格波段隔离) =====
+topZoneOk = not divZeroFilter or (dif > 0)
+botZoneOk = not divZeroFilter or (dif < 0)
+
+topDiv = sc and seenJC and not na(lastH) and prevWaveH > lastH and prevWaveMH < lastMH and topZoneOk
+botDiv = jc and seenSC and not na(lastL) and prevWaveL < lastL and prevWaveML > lastML and botZoneOk
+
+if sc
+    if seenJC
+        lastH  := prevWaveH
+        lastMH := prevWaveMH
+    runL  := low
+    runML := macd
+    seenSC := true
+else
+    runL  := math.min(nz(runL[1], low), low)
+    runML := math.min(nz(runML[1], macd), macd)
+
+if jc
+    if seenSC
+        lastL  := prevWaveL
+        lastML := prevWaveML
+    runH  := high
+    runMH := macd
+    seenJC := true
+else
+    runH  := math.max(nz(runH[1], high), high)
+    runMH := math.max(nz(runMH[1], macd), macd)
+
+plotshape(showDiv and topDiv ? dif : na, title="顶背离", style=shape.labeldown, location=location.absolute, color=#164C35, text="顶背离", textcolor=#66FFAA, size=size.tiny)
+plotshape(showDiv and botDiv ? dif : na, title="底背离", style=shape.labelup,   location=location.absolute, color=#662233, text="底背离", textcolor=#FF8888, size=size.tiny)
+
+// ===== 多空排列 (日月信号 - 实时显示) =====
+bull = dif > dif[1] and dea > dea[1] and dif > dea and macd > macd[1] and dea > 0
+bear = dif < dif[1] and dea < dea[1] and dif < dea and macd < macd[1] and dea < 0
+
+plotchar(showSun and bull ? dif : na, title="多头排列", char="☼", location=location.absolute, color=#FFD54A, size=size.tiny)
+plotchar(showSun and bear ? dif : na, title="空头排列", char="☾", location=location.absolute, color=#88DDFF, size=size.tiny)
+
+// ===== 红二波 (本轮红柱波段峰值自适应 + 收盘确认) =====
+macScale = nz(runMH[1], macd)
+redWave = barstate.isconfirmed and
+          macd[3] > macd[2] and
+          macd[2] > macd[1] and
+          macd > macd[1] and
+          macd[1] > 0 and
+          macScale > 0 and
+          macd[1] <= macScale * waveRetrace and
+          (macd - macd[1]) >= macScale * waveBounce
+
+plotshape(showWave and redWave ? dif : na, title="红二波", style=shape.labelup, location=location.absolute, color=#805000, text="红二波", textcolor=#FFE066, size=size.tiny)
+
+// ===== 标准 RSI & CCI (仅数据窗口显示) =====
+rsiValue = ta.rsi(close, 14)
+
+tp       = hlc3
+tpMA     = ta.sma(tp, 21)
+md       = ta.dev(tp, 21)
+cciValue = md != 0 ? (tp - tpMA) / (0.015 * md) : na
+
+plot(rsiValue, "RSI", color=#FF5555, display=display.data_window)
+plot(cciValue, "CCI", color=#55DD88, display=display.data_window)
+
+// ===== 收盘确认警报 =====
+alertcondition(jc,      title="MACD 金叉 (收盘确认)", message="{{ticker}} ({{interval}}) 确认 MACD 金叉")
+alertcondition(sc,      title="MACD 死叉 (收盘确认)", message="{{ticker}} ({{interval}}) 确认 MACD 死叉")
+alertcondition(topDiv,  title="MACD 顶背离 (收盘确认)", message="{{ticker}} ({{interval}}) 确认 MACD 顶背离")
+alertcondition(botDiv,  title="MACD 底背离 (收盘确认)", message="{{ticker}} ({{interval}}) 确认 MACD 底背离")
+alertcondition(redWave, title="MACD 红二波 (收盘确认)", message="{{ticker}} ({{interval}}) 确认 MACD 红二波启动")
