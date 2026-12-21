@@ -1,5 +1,7 @@
 """Portable local runner. Credentials are entered each run and not saved."""
 import argparse
+import asyncio
+import json
 import getpass
 from io import StringIO
 import os
@@ -13,6 +15,7 @@ import webbrowser
 
 import uvicorn
 from gateway import Feed, create_app
+from sdk_adapter import discover
 
 def read_masked_password(read_key, stream):
     """Read Windows console input without echoing raw characters."""
@@ -47,6 +50,60 @@ def prompt_password():
         return read_masked_password(getwch,sys.stderr)
     return getpass.getpass("天勤密码（输入不回显）：")
 
+def verify_local_startup(root, pd):
+    """Smoke-test the frozen runtime through its actual loopback HTTP gateway."""
+    sample="DCE.p2701"
+    class QuoteFixture:
+        async def query_quotes(self, *, ins_class, exchange_id, expired):
+            if ins_class!="FUTURE" or "DCE" not in exchange_id or expired is not False:
+                raise RuntimeError("unexpected catalog request")
+            return [sample]
+        async def query_symbol_info(self, symbols):
+            if symbols!=[sample]:
+                raise RuntimeError("unexpected symbols request")
+            return pd.DataFrame([dict(instrument_id=sample, exchange_id="DCE",
+                expired=False, delivery_year=2027, delivery_month=1,
+                price_tick=2.0, volume_multiple=10.0, instrument_name="棕榈油2701")])
+    class FeedFixture(Feed):
+        def run(self):
+            products, contracts = asyncio.run(discover(QuoteFixture()))
+            self.send(self.directory, products, contracts)
+
+    feed=FeedFixture("offline-test","offline-test")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",0))
+        sock.listen()
+        port=sock.getsockname()[1]
+        server=uvicorn.Server(uvicorn.Config(create_app(feed,root),log_level="warning",timeout_graceful_shutdown=2))
+        worker=threading.Thread(target=server.run,kwargs={"sockets":[sock]},daemon=True)
+        worker.start()
+        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        url="http://127.0.0.1:"+str(port)
+        try:
+            deadline=time.monotonic()+15
+            while time.monotonic()<deadline:
+                try:
+                    with opener.open(url+"/qihui-market/v1/catalog",timeout=2) as res:
+                        products=json.load(res)
+                    break
+                except OSError:
+                    time.sleep(0.15)
+            else:
+                raise RuntimeError("loopback catalog startup test timed out")
+            if [x["id"] for x in products]!=["DCE.p"]:
+                raise RuntimeError("unexpected loopback catalog")
+            with opener.open(url+"/qihui-market/v1/contracts?product=DCE.p",timeout=2) as res:
+                if [x["code"] for x in json.load(res)]!=[sample]:
+                    raise RuntimeError("unexpected loopback contracts")
+            with opener.open(url+"/qihui-web/",timeout=2) as res:
+                if res.status!=200 or not res.read(1):
+                    raise RuntimeError("loopback chart page missing")
+        finally:
+            server.should_exit=True
+            worker.join(timeout=5)
+        if worker.is_alive():
+            raise RuntimeError("loopback test did not stop cleanly")
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=18775)
@@ -69,6 +126,8 @@ def main():
         value=read_masked_password(lambda: next(keys),display)
         if value!="qz" or not display.getvalue().endswith("：**\b \b*\n"):
             raise SystemExit("Masked password input check failed")
+        verify_local_startup(root,pd)
+        print("QIHUI_LOOPBACK_CATALOG_OK",flush=True)
         print("QIHUI_WINDOWS_BUNDLE_OK",flush=True)
         print("QIHUI_MASKED_PASSWORD_OK",flush=True)
         return
