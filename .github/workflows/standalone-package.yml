@@ -67,7 +67,7 @@ jobs:
           python -c "from tqsdk import TqApi, TqAuth, TqSim; from fastapi.sse import EventSourceResponse; print('SDK_IMPORT_OK')"
       - name: Build Windows portable executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --console --name Qihui --paths standalone --collect-all tqsdk --collect-all numpy --hidden-import numpy._core._exceptions --copy-metadata tqsdk --add-data "standalone/web;web" standalone/launcher.py
+          python -m PyInstaller --noconfirm --clean --onedir --console --name Qihui --paths standalone --collect-all tqsdk --collect-all numpy --hidden-import numpy._core._exceptions --collect-all scipy --hidden-import scipy._cyutility --copy-metadata tqsdk --add-data "standalone/web;web" standalone/launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\dist\Qihui\Qihui.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -86,5 +86,5 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Qihui-Windows-portable-r4
+          name: Qihui-Windows-portable-r5
           path: dist/Qihui/
