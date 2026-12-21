@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      live_quotes:
+        description: Run one authenticated quote-only Windows acceptance
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -84,7 +89,13 @@ jobs:
           } finally {
             Pop-Location
           }
+      - name: Authenticated quote-only acceptance on packaged Windows executable
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.live_quotes) || (github.event_name == 'push' && github.event.head_commit.message == 'Run explicitly authorized Qihui Windows live smoke once') }}
+        env:
+          TQ_TEST_USER: ${{ secrets.TQ_TEST_USER }}
+          TQ_TEST_PASSWORD: ${{ secrets.TQ_TEST_PASSWORD }}
+        run: python standalone/windows_live_acceptance.py dist/Qihui/Qihui.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Qihui-Windows-portable-r7
+          name: Qihui-Windows-portable-r8
           path: dist/Qihui/

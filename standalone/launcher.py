@@ -108,6 +108,7 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=18775)
     parser.add_argument("--no-browser",action="store_true")
+    parser.add_argument("--ci-credentials-stdin",action="store_true",help=argparse.SUPPRESS)
     parser.add_argument("--web-root",type=Path)
     parser.add_argument("--self-test",action="store_true",help="Check bundled dependencies without a network or credentials")
     args=parser.parse_args()
@@ -136,8 +137,14 @@ def main():
             probe.bind(("127.0.0.1",args.port))
         except OSError:
             raise SystemExit("本机端口已被占用，请先关闭旧实例或指定 --port")
-    username=input("天勤账号：").strip()
-    password=prompt_password()
+    if args.ci_credentials_stdin:
+        if sys.stdin.isatty() or not args.no_browser:
+            parser.error("CI credential input requires a private stdin pipe and no browser")
+        username=sys.stdin.readline().strip()
+        password=sys.stdin.readline().rstrip("\r\n")
+    else:
+        username=input("天勤账号：").strip()
+        password=prompt_password()
     if not username or not password:
         raise SystemExit("账号及密码不能为空")
     url="http://127.0.0.1:"+str(args.port)
