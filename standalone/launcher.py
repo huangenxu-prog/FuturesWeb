@@ -1,6 +1,7 @@
 """Portable local runner. Credentials are entered each run and not saved."""
 import argparse
 import getpass
+from io import StringIO
 import os
 from pathlib import Path
 import socket
@@ -12,6 +13,39 @@ import webbrowser
 
 import uvicorn
 from gateway import Feed, create_app
+
+def read_masked_password(read_key, stream):
+    """Read Windows console input without echoing raw characters."""
+    chars=[]
+    stream.write("天勤密码（输入时显示 *）：")
+    stream.flush()
+    try:
+        while True:
+            ch=read_key()
+            if ch in ("\r","\n"):
+                return "".join(chars)
+            if ch in ("\x00","\xe0"):
+                read_key()
+            elif ch=="\x03":
+                raise KeyboardInterrupt
+            elif ch=="\b":
+                if chars:
+                    chars.pop()
+                    stream.write("\b \b")
+                    stream.flush()
+            elif ch.isprintable():
+                chars.append(ch)
+                stream.write("*")
+                stream.flush()
+    finally:
+        stream.write("\n")
+        stream.flush()
+
+def prompt_password():
+    if os.name=="nt" and sys.stdin.isatty() and sys.stderr.isatty():
+        from msvcrt import getwch
+        return read_masked_password(getwch,sys.stderr)
+    return getpass.getpass("天勤密码（输入不回显）：")
 
 def main():
     parser=argparse.ArgumentParser()
@@ -30,7 +64,13 @@ def main():
         from tqsdk import TqApi, TqAuth
         if not TqApi or not TqAuth or int(np.arange(3).sum()) != 3 or int(pd.Series([1,2]).sum()) != 3:
             raise SystemExit("Bundled dependency check failed")
+        display=StringIO()
+        keys=iter("qx\b\x00Kz\r")
+        value=read_masked_password(lambda: next(keys),display)
+        if value!="qz" or not display.getvalue().endswith("：**\b \b*\n"):
+            raise SystemExit("Masked password input check failed")
         print("QIHUI_WINDOWS_BUNDLE_OK",flush=True)
+        print("QIHUI_MASKED_PASSWORD_OK",flush=True)
         return
     with socket.socket() as probe:
         try:
@@ -38,7 +78,7 @@ def main():
         except OSError:
             raise SystemExit("本机端口已被占用，请先关闭旧实例或指定 --port")
     username=input("天勤账号：").strip()
-    password=getpass.getpass("天勤密码：")
+    password=prompt_password()
     if not username or not password:
         raise SystemExit("账号及密码不能为空")
     url="http://127.0.0.1:"+str(args.port)

@@ -80,11 +80,11 @@ jobs:
           try {
             $result = & .\Qihui.exe --self-test
             $result | Write-Output
-            if ($LASTEXITCODE -ne 0 -or $result -notcontains 'QIHUI_WINDOWS_BUNDLE_OK') { throw 'Frozen runtime check failed' }
+            if ($LASTEXITCODE -ne 0 -or $result -notcontains 'QIHUI_WINDOWS_BUNDLE_OK' -or $result -notcontains 'QIHUI_MASKED_PASSWORD_OK') { throw 'Frozen runtime check failed' }
           } finally {
             Pop-Location
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Qihui-Windows-portable-r2
+          name: Qihui-Windows-portable-r3
           path: dist/Qihui/
