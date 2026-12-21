@@ -18,11 +18,20 @@ def main():
     parser.add_argument("--port",type=int,default=18775)
     parser.add_argument("--no-browser",action="store_true")
     parser.add_argument("--web-root",type=Path)
+    parser.add_argument("--self-test",action="store_true",help="Check bundled dependencies without a network or credentials")
     args=parser.parse_args()
     base=Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent))
     root=args.web_root or base/"web"
     if not (root/"chart"/"vela.global.min.js").is_file():
         raise SystemExit("缺少网页资源：请使用完整发布包")
+    if args.self_test:
+        import numpy as np
+        import pandas as pd
+        from tqsdk import TqApi, TqAuth
+        if not TqApi or not TqAuth or int(np.arange(3).sum()) != 3 or int(pd.Series([1,2]).sum()) != 3:
+            raise SystemExit("Bundled dependency check failed")
+        print("QIHUI_WINDOWS_BUNDLE_OK",flush=True)
+        return
     with socket.socket() as probe:
         try:
             probe.bind(("127.0.0.1",args.port))

@@ -67,12 +67,24 @@ jobs:
           python -c "from tqsdk import TqApi, TqAuth, TqSim; from fastapi.sse import EventSourceResponse; print('SDK_IMPORT_OK')"
       - name: Build Windows portable executable
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --console --name Qihui --paths standalone --collect-all tqsdk --copy-metadata tqsdk --add-data "standalone/web;web" standalone/launcher.py
+          python -m PyInstaller --noconfirm --clean --onedir --console --name Qihui --paths standalone --collect-all tqsdk --collect-all numpy --hidden-import numpy._core._exceptions --copy-metadata tqsdk --add-data "standalone/web;web" standalone/launcher.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & .\dist\Qihui\Qihui.exe --help
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item README.md dist/Qihui/README.md
+      - name: Verify frozen Windows bundle without credentials
+        run: |
+          $smoke = Join-Path $env:RUNNER_TEMP "Qihui portable smoke"
+          Copy-Item .\dist\Qihui -Destination $smoke -Recurse
+          Push-Location $smoke
+          try {
+            $result = & .\Qihui.exe --self-test
+            $result | Write-Output
+            if ($LASTEXITCODE -ne 0 -or $result -notcontains 'QIHUI_WINDOWS_BUNDLE_OK') { throw 'Frozen runtime check failed' }
+          } finally {
+            Pop-Location
+          }
       - uses: actions/upload-artifact@v4
         with:
-          name: Qihui-Windows-portable-candidate
+          name: Qihui-Windows-portable-r2
           path: dist/Qihui/
