@@ -86,8 +86,9 @@ def main():
     def ready():
         print("正在连接天勤；仅监听本机。关闭此窗口即停止。",flush=True)
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        end=time.monotonic()+120
-        while not feed.stop.is_set() and time.monotonic()<end:
+        started=time.monotonic()
+        warned=False
+        while not feed.stop.is_set():
             try:
                 with opener.open(url+"/qihui-market/v1/catalog",timeout=2) as r:
                     if r.status==200:
@@ -96,8 +97,13 @@ def main():
                             webbrowser.open(url+"/qihui-web/")
                         return
             except Exception:
-                time.sleep(1)
-        print("目录尚未就绪，请检查天勤账号及网络；未自动打开页面。",flush=True)
+                pass
+            if feed.error in {"AUTH_REJECTED", "MARKET_PERMISSION", "SDK_IMPORT_FAILED"}:
+                return
+            if not warned and time.monotonic()-started>=30:
+                warned=True
+                print("合约目录尚未就绪。连接恢复后会自动打开网页，无需反复输密码。",flush=True)
+            feed.stop.wait(1)
     threading.Thread(target=ready,daemon=True).start()
     uvicorn.run(create_app(feed,root),host="127.0.0.1",port=args.port,log_level="warning")
 

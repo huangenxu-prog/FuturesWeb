@@ -47,3 +47,13 @@ def test_ready():
         await task
         assert not pending
     asyncio.run(scenario())
+
+def test_startup_diagnostics():
+    from requests.exceptions import ProxyError, SSLError
+    from gateway import startup_error, STARTUP_LABELS
+    assert startup_error("connect", Exception("用户权限认证失败 (401, sensitive)")) == "AUTH_REJECTED"
+    assert startup_error("connect", SSLError("sensitive")) == "TLS_FAILED"
+    assert startup_error("connect", ProxyError("sensitive")) == "PROXY_FAILED"
+    assert startup_error("catalog", TimeoutError("sensitive")) == "CATALOG_TIMEOUT"
+    assert startup_error("catalog", RuntimeError("empty SDK catalog")) == "CATALOG_EMPTY"
+    assert all("sensitive" not in msg for msg in STARTUP_LABELS.values())

@@ -18,6 +18,44 @@ from sdk_adapter import (discover, product_for, exact_row, RecoveryBackoff,
 PERIODS = (300, 900, 1800, 3600, 86400)
 DEPTH = 1500
 
+def startup_error(stage, exc):
+    """Never display SDK exception bodies, which can contain account data."""
+    from requests.exceptions import ConnectionError, ProxyError, SSLError, Timeout
+    name = type(exc).__name__
+    value = str(exc)
+    if stage == "connect" and value.startswith("用户权限认证失败"):
+        return "AUTH_REJECTED"
+    if "账户不支持查看" in value or "没有行情权限" in value:
+        return "MARKET_PERMISSION"
+    if isinstance(exc, SSLError):
+        return "TLS_FAILED"
+    if isinstance(exc, ProxyError):
+        return "PROXY_FAILED"
+    if isinstance(exc, (Timeout, TimeoutError)) or name == "TqTimeoutError":
+        return "CATALOG_TIMEOUT" if stage == "catalog" else "SDK_TIMEOUT"
+    if isinstance(exc, ConnectionError):
+        return "NETWORK_FAILED"
+    if isinstance(exc, ImportError):
+        return "SDK_IMPORT_FAILED"
+    if value in ("empty SDK catalog", "incomplete SDK contract metadata"):
+        return "CATALOG_EMPTY"
+    return "CATALOG_FAILED" if stage == "catalog" else "SDK_CONNECT_FAILED"
+
+
+STARTUP_LABELS = {
+    "AUTH_REJECTED": "天勤拒绝认证，请核对快期账号及权限（不是期货交易账号）",
+    "MARKET_PERMISSION": "当前天勤账号未开通所需行情权限",
+    "TLS_FAILED": "天勤连接的 HTTPS 证书验证失败",
+    "PROXY_FAILED": "连接天勤时代理不可用",
+    "NETWORK_FAILED": "无法连接天勤服务",
+    "SDK_TIMEOUT": "等待天勤初始化行情超时",
+    "CATALOG_TIMEOUT": "请求天勤合约目录超时",
+    "CATALOG_EMPTY": "天勤未返回可用合约目录",
+    "CATALOG_FAILED": "读取合约目录失败",
+    "SDK_IMPORT_FAILED": "打包的天勤 SDK 无法加载",
+    "SDK_CONNECT_FAILED": "天勤初始化失败",
+}
+
 class Feed:
     def __init__(self, username, password):
         self.username, self.password = username, password
@@ -27,6 +65,17 @@ class Feed:
         self.stop = threading.Event()
         self.generation = 0
         self.error = None
+        self.stage = "starting"
+
+    def report_stage(self, stage, message):
+        if stage != self.stage:
+            self.stage = stage
+            print(message, flush=True)
+
+    def report_failure(self, code):
+        if self.error != code:
+            print("天勤状态 [" + code + "]：" + STARTUP_LABELS[code], flush=True)
+        self.reset(code)
 
     def start(self):
         self.loop = asyncio.get_running_loop()
@@ -68,21 +117,29 @@ class Feed:
             self.requests.put(key)
 
     def run(self):
-        from tqsdk import TqApi, TqAuth, TqSim
+        try:
+            from tqsdk import TqApi, TqAuth, TqSim
+        except ImportError:
+            self.send(self.report_failure, "SDK_IMPORT_FAILED")
+            return
         wanted = set()
         recovery = RecoveryBackoff()
         while not self.stop.is_set():
             api = sdk_loop = None
             tasks = {}
+            stage = "connect"
             try:
+                self.send(self.report_stage, "connect", "正在认证快期账号并连接行情……")
                 sdk_loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(sdk_loop)
                 api = TqApi(account=TqSim(), auth=TqAuth(self.username, self.password), loop=sdk_loop)
                 pending = {}
+                stage = "catalog"
+                self.send(self.report_stage, "catalog", "天勤已连接，正在获取合约目录……")
 
                 async def directory():
                     while not self.stop.is_set():
-                        products, contracts = await discover(api)
+                        products, contracts = await asyncio.wait_for(discover(api), timeout=45)
                         self.send(self.directory, products, contracts)
                         await asyncio.sleep(3600)
 
@@ -143,8 +200,10 @@ class Feed:
                         directory_task.result()
                         raise RuntimeError("catalog task ended")
             except Exception as exc:
-                self.send(self.reset, type(exc).__name__)
-                print("天勤连接异常:", type(exc).__name__, flush=True)
+                code = startup_error(stage, exc)
+                self.send(self.report_failure, code)
+                if code in {"AUTH_REJECTED", "MARKET_PERMISSION"}:
+                    return
             finally:
                 if api is not None:
                     try:
