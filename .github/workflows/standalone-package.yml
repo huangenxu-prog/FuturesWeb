@@ -105,5 +105,5 @@ jobs:
         run: python standalone/windows_live_acceptance.py dist/Qihui/Qihui.exe
       - uses: actions/upload-artifact@v4
         with:
-          name: Qihui-Windows-portable-r8
+          name: Qihui-Windows-portable-r9
           path: dist/Qihui/

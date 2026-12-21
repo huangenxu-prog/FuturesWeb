@@ -105,6 +105,11 @@ def verify_local_startup(root, pd):
             raise RuntimeError("loopback test did not stop cleanly")
 
 def main():
+    # Frozen Python on a redirected Windows console can ignore PYTHONIOENCODING.
+    # Neither a diagnostic nor the SDK disclaimer may abort startup on encoding.
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure") and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=18775)
     parser.add_argument("--no-browser",action="store_true")

@@ -57,3 +57,19 @@ def test_startup_diagnostics():
     assert startup_error("catalog", TimeoutError("sensitive")) == "CATALOG_TIMEOUT"
     assert startup_error("catalog", RuntimeError("empty SDK catalog")) == "CATALOG_EMPTY"
     assert all("sensitive" not in msg for msg in STARTUP_LABELS.values())
+
+def test_sync_catalog_matches_async_shape():
+    from sdk_adapter import discover_sync
+    calls=[]
+    class SDK:
+        def query_quotes(self,**kwargs):
+            return ["DCE.p2701","DCE.v2705","KQ.m@DCE.p"]
+        def query_symbol_info(self,symbols):
+            calls.append(symbols)
+            return pd.DataFrame([dict(instrument_id=s,exchange_id="DCE",expired=False,
+                delivery_year=2027,delivery_month=1,price_tick=1.0,volume_multiple=10.0,
+                instrument_name=s) for s in symbols])
+    products,contracts=discover_sync(SDK(),batch_size=1)
+    assert list(products)==["DCE.p","DCE.v"]
+    assert list(contracts)==["DCE.p2701","DCE.v2705"]
+    assert calls==[["DCE.p2701"],["DCE.v2705"]]

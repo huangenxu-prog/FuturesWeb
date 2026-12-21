@@ -135,26 +135,39 @@ def exact_row(symbol, quote, status=None):
             row[name] = int(value)
     return row if row.get("priceTick") and row.get("volumeMultiple") else None
 
-async def discover(api):
-    codes = await api.query_quotes(ins_class="FUTURE",
-                                  exchange_id=list(EXCHANGES), expired=False)
+def catalog_codes(codes):
     allowed = {s for s in codes if product_for(s)}
     if not allowed:
         raise RuntimeError("empty SDK catalog")
-    products, contracts = {}, {}
-    ordered = sorted(allowed)
-    frame = await api.query_symbol_info(ordered)
+    return allowed
+
+def consume_metadata(frame, allowed, products, contracts):
     for item in frame.itertuples(index=False):
         parsed = meta_row(item,allowed)
         if parsed:
             product, row, name = parsed
             contracts[row["code"]] = row
             products.setdefault(product, {"id":product,"name":name,"exchange":product.split(".")[0]})
-    # [用户取消] 单个缺失元数据不再拒绝其他已确认合约。
-    # 全部缺失仍是未就绪，不能伪装为空市场。
+
+def completed_catalog(products, contracts):
     if not contracts:
         raise RuntimeError("incomplete SDK contract metadata")
     return dict(sorted(products.items())),dict(sorted(contracts.items()))
+
+def discover_sync(api, batch_size=120):
+    allowed = catalog_codes(api.query_quotes(ins_class="FUTURE",exchange_id=list(EXCHANGES),expired=False))
+    ordered = sorted(allowed)
+    products, contracts = {}, {}
+    for i in range(0,len(ordered),batch_size):
+        batch = ordered[i:i+batch_size]
+        consume_metadata(api.query_symbol_info(batch),set(batch),products,contracts)
+    return completed_catalog(products,contracts)
+
+async def discover(api):
+    allowed = catalog_codes(await api.query_quotes(ins_class="FUTURE",exchange_id=list(EXCHANGES),expired=False))
+    products, contracts = {}, {}
+    consume_metadata(await api.query_symbol_info(sorted(allowed)),allowed,products,contracts)
+    return completed_catalog(products,contracts)
 
 def sdk_finite(value):
     # Accept Python/numpy real numbers, not strings, booleans, or NA.

@@ -12,7 +12,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from sdk_adapter import (discover, product_for, exact_row, RecoveryBackoff,
+from sdk_adapter import (discover, discover_sync, product_for, exact_row, RecoveryBackoff,
     live_wire_bars, current_live_bars, wait_kline_ready, resolve_kline_ready)
 
 PERIODS = (300, 900, 1800, 3600, 86400)
@@ -70,7 +70,7 @@ class Feed:
     def report_stage(self, stage, message):
         if stage != self.stage:
             self.stage = stage
-            print(message, flush=True)
+            print("QH_STARTUP_"+stage.upper()+" "+message, flush=True)
 
     def report_failure(self, code):
         if self.error != code:
@@ -119,29 +119,31 @@ class Feed:
     def run(self):
         try:
             from tqsdk import TqApi, TqAuth, TqSim
-        except ImportError:
+        except Exception:
             self.send(self.report_failure, "SDK_IMPORT_FAILED")
             return
         wanted = set()
         recovery = RecoveryBackoff()
         while not self.stop.is_set():
-            api = sdk_loop = None
+            api = None
             tasks = {}
             stage = "connect"
             try:
                 self.send(self.report_stage, "connect", "正在认证快期账号并连接行情……")
-                sdk_loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(sdk_loop)
-                api = TqApi(account=TqSim(), auth=TqAuth(self.username, self.password), loop=sdk_loop)
+                api = TqApi(account=TqSim(), auth=TqAuth(self.username, self.password))
                 pending = {}
                 stage = "catalog"
                 self.send(self.report_stage, "catalog", "天勤已连接，正在获取合约目录……")
+                # Initial discovery uses the same synchronous public calls as the
+                # proven native SDK control, on the SDK owner thread.
+                products, contracts = discover_sync(api)
+                self.send(self.directory, products, contracts)
 
                 async def directory():
                     while not self.stop.is_set():
+                        await asyncio.sleep(3600)
                         products, contracts = await asyncio.wait_for(discover(api), timeout=45)
                         self.send(self.directory, products, contracts)
-                        await asyncio.sleep(3600)
 
                 async def watch(key):
                     symbol, period = key
@@ -210,8 +212,6 @@ class Feed:
                         api.close()
                     except Exception:
                         pass
-                if sdk_loop is not None and not sdk_loop.is_closed():
-                    sdk_loop.close()
             self.stop.wait(recovery.next_delay())
 
 def create_app(feed, web_root):
