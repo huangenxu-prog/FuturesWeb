@@ -26,12 +26,17 @@ def main():
     def endpoint(path, timeout=4):
         return local.open(base + path,timeout=timeout)
     def startup_code(log):
-        log.seek(0)
-        codes=re.findall(rb"\[(AUTH_REJECTED|MARKET_PERMISSION|TLS_FAILED|PROXY_FAILED|NETWORK_FAILED|SDK_TIMEOUT|CATALOG_TIMEOUT|CATALOG_EMPTY|CATALOG_FAILED|SDK_IMPORT_FAILED|SDK_CONNECT_FAILED)\]", log.read(512000))
-        return codes[-1].decode("ascii") if codes else "NO_TYPED_SDK_ERROR"
-    with tempfile.TemporaryFile() as log:
-        proc=subprocess.Popen([exe,"--no-browser","--ci-credentials-stdin","--port",str(port)],
-            stdin=subprocess.PIPE,stdout=log,stderr=subprocess.STDOUT,env=dict(os.environ,PYTHONIOENCODING="utf-8"))
+        data=log.read_bytes()[:512000]
+        codes=re.findall(rb"\[(AUTH_REJECTED|MARKET_PERMISSION|TLS_FAILED|PROXY_FAILED|NETWORK_FAILED|SDK_TIMEOUT|CATALOG_TIMEOUT|CATALOG_EMPTY|CATALOG_FAILED|SDK_IMPORT_FAILED|SDK_CONNECT_FAILED)\]", data)
+        phases=[(b"QH_CI_STDIN_READY","WAITING_FOR_CI_INPUT"),(b"QH_CI_STDIN_RECEIVED","CI_INPUT_RECEIVED"),
+                ("正在认证快期账号".encode("utf-8"),"SDK_CONNECTING"),
+                ("天勤已连接".encode("utf-8"),"SDK_CONNECTED_DIRECTORY_PENDING")]
+        return codes[-1].decode("ascii") if codes else next((p for token,p in reversed(phases) if token in data),"LAUNCH_PREFIX_MISSING")
+    with tempfile.TemporaryDirectory() as scratch:
+        log=Path(scratch)/"test-private.log"
+        with log.open("wb") as sink:
+            proc=subprocess.Popen([exe,"--no-browser","--ci-credentials-stdin","--port",str(port)],
+                stdin=subprocess.PIPE,stdout=sink,stderr=subprocess.STDOUT,env=dict(os.environ,PYTHONIOENCODING="utf-8"))
         try:
             proc.stdin.write((user+"\n"+password+"\n").encode("utf-8"))
             proc.stdin.close()
@@ -79,6 +84,7 @@ def main():
                     event=json.loads(line[5:])
                     if event.get("bars"):
                         seen_history=True
+                        stage="KLINE_DELTA"
                         print("QH_LIVE_HISTORICAL_KLINES_OK",flush=True)
                     elif seen_history and event.get("bar"):
                         print("QH_LIVE_KLINE_DELTA_OK",flush=True)

@@ -89,6 +89,14 @@ jobs:
           } finally {
             Pop-Location
           }
+      - name: Compare with official Windows TqSdk directly
+        continue-on-error: true
+        timeout-minutes: 4
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.live_quotes) || (github.event_name == 'push' && github.event.head_commit.message == 'Run explicitly authorized Qihui Windows live smoke once') }}
+        env:
+          TQ_TEST_USER: ${{ secrets.TQ_TEST_USER }}
+          TQ_TEST_PASSWORD: ${{ secrets.TQ_TEST_PASSWORD }}
+        run: python standalone/windows_sdk_control.py
       - name: Authenticated quote-only acceptance on packaged Windows executable
         if: ${{ (github.event_name == 'workflow_dispatch' && inputs.live_quotes) || (github.event_name == 'push' && github.event.head_commit.message == 'Run explicitly authorized Qihui Windows live smoke once') }}
         env:

@@ -140,6 +140,7 @@ def main():
     if args.ci_credentials_stdin:
         if sys.stdin.isatty() or not args.no_browser:
             parser.error("CI credential input requires a private stdin pipe and no browser")
+        print("QH_CI_STDIN_READY",flush=True)
         username=sys.stdin.readline().strip()
         password=sys.stdin.readline().rstrip("\r\n")
     else:
@@ -147,6 +148,8 @@ def main():
         password=prompt_password()
     if not username or not password:
         raise SystemExit("账号及密码不能为空")
+    if args.ci_credentials_stdin:
+        print("QH_CI_STDIN_RECEIVED",flush=True)
     url="http://127.0.0.1:"+str(args.port)
     feed=Feed(username,password)
     def ready():
