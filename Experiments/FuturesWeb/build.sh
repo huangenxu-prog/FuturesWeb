@@ -10,8 +10,8 @@ test -f ChartAssets/Vela/vela.global.min.js
 test -f ChartAssets/Vela/vela-pinets.global.min.js
 test -d ChartAssets/Vela/licenses
 mkdir -p "$out/chart"
-cp "$src/index.html" "$src/style.css" "$src/app.js" "$out/"
-cp "$src/brt.pine" "$src/macd.pine" "$out/"
+cp "$src/index.html" "$src/style.css" "$src/app.js" "$src/indicator-library.js" "$out/"
+cp "$src/brt.pine" "$src/vzt.pine" "$src/macd.pine" "$out/"
 cp ChartAssets/Vela/{bridge.js,vela.global.min.js,vela-pinets.global.min.js} "$out/chart/"
 cp -R ChartAssets/Vela/licenses "$out/chart/"
 cp "$src/host-adapter.js" "$out/chart/"

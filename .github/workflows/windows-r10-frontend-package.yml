@@ -1,0 +1,44 @@
+name: Windows r10 frontend package
+on:
+  push:
+    branches: ['experiment/windows-r10-indicator-library']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and extract the exact previously accepted Windows r9 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' https://api.github.com/repos/huangenxu-prog/FuturesWeb/actions/artifacts/17402226159/zip -o r9.zip
+          echo '32a3651e68017cdd7472e85b440eb669abd339dc6026c5d68bf8eaba9699e306  r9.zip' | sha256sum -c -
+          mkdir portable
+          unzip -q r9.zip -d portable
+          test -f portable/Qihui.exe
+          test -f portable/_internal/web/chart/vela.global.min.js
+          test -f portable/_internal/web/chart/vela-pinets.global.min.js
+          (cd portable && find . -type f ! -path './_internal/web/*' -print0 | sort -z | xargs -0 sha256sum) > runtime.sha256
+      - name: Replace only the web interface and indicator resources
+        run: |
+          set -euo pipefail
+          web=portable/_internal/web
+          cmp Experiments/FuturesWeb/brt.pine "$web/brt.pine"
+          cmp Experiments/FuturesWeb/macd.pine "$web/macd.pine"
+          cp Experiments/FuturesWeb/{index.html,style.css,app.js,indicator-library.js,vzt.pine} "$web/"
+          cp ChartAssets/Vela/bridge.js "$web/chart/bridge.js"
+          # No executable, SDK, market gateway, credentials or chart engine change.
+          (cd portable && sha256sum -c ../runtime.sha256 --quiet)
+          echo "Frontend source: $GITHUB_SHA"
+          sha256sum portable/Qihui.exe "$web/chart/vela.global.min.js" "$web/chart/vela-pinets.global.min.js"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qihui-Windows-portable-r10
+          path: portable/
+          include-hidden-files: true
+          if-no-files-found: error

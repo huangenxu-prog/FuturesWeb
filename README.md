@@ -21,3 +21,12 @@ python standalone/launcher.py
 发布前须完成独立网关离线验证、Windows 实机天勤认证及持续行情、Linux 独立安装测试。必须确认天勤授权，不提供行情转售或转发服务。
 
 第三方许可：Vela、Vela-PineTS 使用上游原有许可，构建脚本保留 LICENSE/NOTICE 与修改记录；BRT 保留 CC BY-SA 4.0 原始许可。MACD 流焰为用户提供源码，不擅自授予新许可。正式分发前须核对各组件完整对应源码、许可和 TqSdk 使用条款；本候选不等于正式发布。当前用户授权限于开发独立候选，尚无正式发行验收。
+
+## Windows r10 独立体验候选
+
+在 r9 原有 Windows 可执行文件、天勤 SDK、行情网关及固定版本 Vela/PineTS 基础上，仅更新网页文件：
+- 周期栏右侧可切换 BRT 或 Value Zone Trend，MACD 流焰仍固定为副图。
+- 合约旁星标添加或移除自选，左侧自选可收起；浏览器本地保存自选与主图选择，不保存天勤凭据。
+- 启动异步读取独立 `indicator-library` 分支的主图清单，远程文件校验 SHA-256，BRT/VZT 本地备用，失败不阻塞行情。
+- r10 体验包来自已经验收的 r9 原始包，只替换上述网页与指标文件，不运行实盘测试或登录个人快期账号。
+- Value Zone Trend © QuantAlgo，CC BY-NC-SA 4.0，保留原始许可，仅供非商业分享。其它第三方许可不变。

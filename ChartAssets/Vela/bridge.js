@@ -528,6 +528,20 @@ window.qihuiUpdate=async p=>{
     post('error',{message:'Vela：'+String(e?.message||e)});throw e
   }
 };
+// Standalone Web: replace the selected overlay on the existing native chart.
+// Do not reset or resubmit market bars, subscriptions, quote sources or viewport.
+window.qihuiWebSetStudies=async(identity,list,revision)=>{
+  while(marketTransition)await marketTransition;
+  if(!chart||!current||current.symbol!==identity[0]||current.timeframe!==identity[1]||
+     (current.webStudyRevision??0)>revision)return false;
+  const changed=!sameStudyList(current.studies,list);
+  current={...current,studies:list,webStudyRevision:revision};
+  if(changed&&initialStudyOwner!==chart){
+    syncStudies(list);
+    restorePaneWeights(chart,current.paneWeights);
+  }
+  return true;
+};
 window.qihuiExternalCrosshair=time=>{
   if(chart&&current?.linkedSelection)chart.renderer.setExternalCrosshair(Number.isFinite(time)?time:null);
   return true;

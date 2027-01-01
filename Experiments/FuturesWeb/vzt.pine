@@ -1,0 +1,173 @@
+// © QuantAlgo
+// CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
+// Modified: Chinese inputs, red bullish / green bearish, thin center and glow.
+
+//@version=6
+indicator("Value Zone Trend", overlay = true)
+
+string core = "核心设置"
+string zone = "价值区设置"
+string flow = "主动量设置"
+string visual = "显示设置"
+
+presetInput = input.string("默认", "预设", options = ["默认", "快速响应", "平滑趋势"], group = core)
+srcInput = input.source(hlc3, "价格来源", group = core)
+
+valueInput = input.int(50, "价值区周期", minval = 2, group = zone)
+widthInput = input.float(1.0, "价值区宽度", minval = 0.0, step = 0.05, group = zone)
+
+flowInput = input.int(20, "主动量周期", minval = 1, group = flow)
+edgeInput = input.float(15.0, "主动量优势（%）", minval = 0.0, maxval = 100.0, step = 1.0, group = flow)
+splitInput = input.string("收盘位置", "成交量划分方式", options = ["收盘位置", "K线方向"], group = flow)
+balanceInput = input.bool(true, "启用震荡状态", group = flow)
+
+colorPreset = input.string("自定义", "配色方案", options = ["自定义", "经典", "水色", "星空", "赛博", "霓虹"], group = visual)
+bullCustomInput = input.color(#ff0000, "上涨颜色", group = visual)
+bearCustomInput = input.color(#00c853, "下跌颜色", group = visual)
+neutralColorInput = input.color(#808080, "震荡颜色", group = visual)
+zoneInput = input.bool(true, "显示价值区", group = visual)
+glowInput = input.bool(true, "显示发光效果", group = visual)
+pointsInput = input.bool(true, "显示状态切换标签", group = visual)
+barsInput = input.bool(false, "K线染色", group = visual)
+barTranspInput = input.int(0, "K线透明度", minval = 0, maxval = 100, group = visual)
+bgInput = input.bool(false, "背景染色", group = visual)
+bgTranspInput = input.int(90, "背景透明度", minval = 0, maxval = 100, group = visual)
+
+[valueLen, flowLen] = switch presetInput
+    "快速响应" => [30, 10]
+    "平滑趋势" => [100, 40]
+    => [valueInput, flowInput]
+
+[bullColor, bearColor] = switch colorPreset
+    "经典" => [#ff0000, #00c853]
+    "水色" => [#00d4ff, #ff8c00]
+    "星空" => [#49ffce, #9932cc]
+    "赛博" => [#00cccc, #ff6600]
+    "霓虹" => [#ffff00, #ff00ff]
+    => [bullCustomInput, bearCustomInput]
+
+color neutralColor = colorPreset == "自定义" ? neutralColorInput : #808080
+
+float bgBright = (color.r(chart.bg_color) * 299.0 + color.g(chart.bg_color) * 587.0 + color.b(chart.bg_color) * 114.0) / 1000.0
+bool lightBg = bgBright >= 128.0
+
+themed(color c, float lightCap, float darkFloor) =>
+    float cB = (color.r(c) * 299.0 + color.g(c) * 587.0 + color.b(c) * 114.0) / 1000.0
+    if lightBg and cB > lightCap
+        color.rgb(color.r(c) * lightCap / cB, color.g(c) * lightCap / cB, color.b(c) * lightCap / cB)
+    else if not lightBg and cB < darkFloor
+        float t = (darkFloor - cB) / (255.0 - cB)
+        color.rgb(color.r(c) + (255.0 - color.r(c)) * t, color.g(c) + (255.0 - color.g(c)) * t, color.b(c) + (255.0 - color.b(c)) * t)
+    else
+        c
+
+stateColor(int state) =>
+    state == 1 ? bullColor : state == -1 ? bearColor : neutralColor
+
+stateName(int state) =>
+    state == 1 ? "上涨" : state == -1 ? "下跌" : "震荡"
+
+float rawVol = math.max(nz(volume), 0.0)
+float rawVolSum = math.sum(rawVol, valueLen)
+float volPriceSum = math.sum(srcInput * rawVol, valueLen)
+float volPrice2Sum = math.sum(srcInput * srcInput * rawVol, valueLen)
+float eqCenter = ta.sma(srcInput, valueLen)
+float eqDev = ta.stdev(srcInput, valueLen)
+
+bool noValueVol = not na(rawVolSum) and rawVolSum <= 0.0
+float valueCenter = noValueVol ? eqCenter : rawVolSum > 0.0 ? volPriceSum / rawVolSum : na
+float valueVar = noValueVol ? na : rawVolSum > 0.0 ? volPrice2Sum / rawVolSum - valueCenter * valueCenter : na
+float valueDev = noValueVol ? eqDev : na(valueVar) ? na : math.sqrt(math.max(valueVar, 0.0))
+float zoneUpper = valueCenter + widthInput * valueDev
+float zoneLower = valueCenter - widthInput * valueDev
+float priorCenter = valueCenter[1]
+float priorUpper = zoneUpper[1]
+float priorLower = zoneLower[1]
+
+float buyShare = splitInput == "收盘位置" ? (high > low ? (close - low) / (high - low) : 0.5) : close > open ? 1.0 : close < open ? 0.0 : 0.5
+bool closeAbove = not na(priorUpper) and close > priorUpper
+bool closeBelow = not na(priorLower) and close < priorLower
+
+float rawFlowVol = math.sum(rawVol, flowLen)
+float volInitBuy = math.sum(closeAbove ? rawVol * buyShare : 0.0, flowLen)
+float volInitSell = math.sum(closeBelow ? rawVol * (1.0 - buyShare) : 0.0, flowLen)
+float volRespBuy = math.sum(closeBelow ? rawVol * buyShare : 0.0, flowLen)
+float volRespSell = math.sum(closeAbove ? rawVol * (1.0 - buyShare) : 0.0, flowLen)
+
+float eqInitBuy = math.sum(closeAbove ? buyShare : 0.0, flowLen)
+float eqInitSell = math.sum(closeBelow ? 1.0 - buyShare : 0.0, flowLen)
+float eqRespBuy = math.sum(closeBelow ? buyShare : 0.0, flowLen)
+float eqRespSell = math.sum(closeAbove ? 1.0 - buyShare : 0.0, flowLen)
+
+bool noFlowVol = not na(rawFlowVol) and rawFlowVol <= 0.0
+float initBuyVol = noFlowVol ? eqInitBuy : volInitBuy
+float initSellVol = noFlowVol ? eqInitSell : volInitSell
+float respBuyVol = noFlowVol ? eqRespBuy : volRespBuy
+float respSellVol = noFlowVol ? eqRespSell : volRespSell
+float flowVolume = noFlowVol ? float(flowLen) : rawFlowVol
+
+float initBuyShare = flowVolume > 0 ? initBuyVol / flowVolume : na
+float initSellShare = flowVolume > 0 ? initSellVol / flowVolume : na
+float netInitiative = initBuyShare - initSellShare
+float initiativeVol = initBuyVol + initSellVol
+float responsiveVol = respBuyVol + respSellVol
+
+bool noVolume = noValueVol or noFlowVol
+
+var int trendState = 0
+float edgeShare = edgeInput / 100.0
+bool insideValue = not na(priorUpper) and close <= priorUpper and close >= priorLower
+
+if barstate.isconfirmed and not na(netInitiative) and not na(priorCenter)
+    if netInitiative >= edgeShare and close > priorCenter
+        trendState := 1
+    else if netInitiative <= -edgeShare and close < priorCenter
+        trendState := -1
+    else if balanceInput and trendState != 0 and insideValue and responsiveVol > initiativeVol
+        trendState := 0
+
+int prevState = nz(trendState[1])
+bool bullishSignal = trendState == 1 and prevState != 1
+bool bearishSignal = trendState == -1 and prevState != -1
+bool balanceSignal = trendState == 0 and prevState != 0
+bool stateChanged = bullishSignal or bearishSignal or balanceSignal
+
+color lineColor = themed(stateColor(trendState), 100.0, 70.0)
+color softColor = themed(stateColor(trendState), 150.0, 50.0)
+color pathColor = themed(stateColor(prevState), 100.0, 70.0)
+color pathSoft = themed(stateColor(prevState), 150.0, 50.0)
+color bullSoft = themed(bullColor, 150.0, 50.0)
+color bearSoft = themed(bearColor, 150.0, 50.0)
+float flowScale = math.max(2.0 * edgeShare, 0.1)
+float buyGlow = na(initBuyShare) ? 0.0 : math.min(initBuyShare / flowScale, 1.0)
+float sellGlow = na(initSellShare) ? 0.0 : math.min(initSellShare / flowScale, 1.0)
+float leadGlow = na(netInitiative) ? 0.0 : math.min(math.abs(netInitiative) / flowScale, 1.0)
+float upperEdge = zoneInput ? priorUpper : na
+float lowerEdge = zoneInput ? priorLower : na
+bool pointBar = pointsInput and stateChanged and not na(priorCenter)
+
+plot(glowInput ? priorCenter : na, "外层发光", color = color.new(pathSoft, 92 - 24 * leadGlow), linewidth = 3, display = display.pane)
+plot(glowInput ? priorCenter : na, "内层发光", color = color.new(pathSoft, 82 - 25 * leadGlow), linewidth = 2, display = display.pane)
+centerPlot = plot(priorCenter, "价值中线", color = pathColor, linewidth = 1)
+upperPlot = plot(upperEdge, "价值区上沿", color = color.new(bullSoft, 80 - 40 * buyGlow), linewidth = 1)
+lowerPlot = plot(lowerEdge, "价值区下沿", color = color.new(bearSoft, 80 - 40 * sellGlow), linewidth = 1)
+fill(upperPlot, centerPlot, upperEdge, priorCenter, color.new(bullSoft, 88 - 48 * buyGlow), color.new(bullSoft, 100), title = "主动买入区")
+fill(centerPlot, lowerPlot, priorCenter, lowerEdge, color.new(bearSoft, 100), color.new(bearSoft, 88 - 48 * sellGlow), title = "主动卖出区")
+plotshape(pointBar and bullishSignal ? priorCenter : na, title = "BUY", style = shape.labelup, location = location.absolute, color = lineColor, text = "BUY", textcolor = color.white, size = size.tiny, display = display.pane)
+plotshape(pointBar and bearishSignal ? priorCenter : na, title = "SELL", style = shape.labeldown, location = location.absolute, color = lineColor, text = "SELL", textcolor = color.white, size = size.tiny, display = display.pane)
+plotshape(pointBar and balanceSignal ? priorCenter : na, title = "震荡", style = shape.diamond, location = location.absolute, color = lineColor, size = size.tiny, display = display.pane)
+barcolor(barsInput and not na(priorCenter) ? color.new(lineColor, barTranspInput) : na, title = "K线颜色")
+bgcolor(bgInput and not na(priorCenter) ? color.new(softColor, bgTranspInput) : na, title = "背景颜色")
+
+string symbolText = syminfo.prefix + ":" + syminfo.ticker + " - " + timeframe.period
+string basisText = noVolume ? "K线等权" : "成交量"
+string flowText = "近" + str.tostring(flowLen) + "根K线，主动买入 " + str.tostring(100.0 * initBuyShare, "#.#") + "%，主动卖出 " + str.tostring(100.0 * initSellShare, "#.#") + "%，依据：" + basisText
+string levelText = "，价值中线 " + str.tostring(priorCenter, format.mintick) + "，价值区 " + str.tostring(priorLower, format.mintick) + " 至 " + str.tostring(priorUpper, format.mintick)
+
+alertcondition(bullishSignal, title = "上涨确认", message = "Value Zone Trend：上涨确认 {{ticker}} - {{interval}}")
+alertcondition(bearishSignal, title = "下跌确认", message = "Value Zone Trend：下跌确认 {{ticker}} - {{interval}}")
+alertcondition(balanceSignal, title = "震荡确认", message = "Value Zone Trend：震荡确认 {{ticker}} - {{interval}}")
+alertcondition(stateChanged, title = "状态切换", message = "Value Zone Trend：状态切换 {{ticker}} - {{interval}}")
+
+if barstate.isrealtime and stateChanged
+    alert("Value Zone Trend：" + stateName(trendState) + "确认 " + symbolText + "，" + flowText + levelText, alert.freq_once_per_bar_close)

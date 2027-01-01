@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "indicators": [
+    {
+      "id": "brt",
+      "title": "BRT",
+      "file": "brt.pine",
+      "placement": "overlay",
+      "sha256": "ac4e2224e08451316327abe6c91174b522bb51374a5cd4b9ff5070733f624e99"
+    },
+    {
+      "id": "vzt",
+      "title": "Value Zone Trend",
+      "file": "vzt.pine",
+      "placement": "overlay",
+      "sha256": "915bc25c70538ab6f1277d06e233ba4e20a6fbc46e35294d0b82ebe5730fa228"
+    }
+  ]
+}

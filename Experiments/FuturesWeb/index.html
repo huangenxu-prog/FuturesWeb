@@ -1,1 +1,22 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'"><title>期汇 Web</title><link rel="stylesheet" href="style.css"></head><body><header><strong class="brand">期汇</strong><form id="search" autocomplete="off"><input id="query" aria-label="搜索期货合约" placeholder="搜索品种或合约代码"><div id="results" hidden></div></form><span id="connection" role="status">选择合约</span></header><section id="quote"><strong id="contract">—</strong><b id="last">—</b><span id="change">—</span><span class="fact">开 <b id="open">—</b></span><span class="fact">高 <b id="high">—</b></span><span class="fact">低 <b id="low">—</b></span></section><nav aria-label="K线周期"><button data-period="300">5分</button><button data-period="900" aria-pressed="true">15分</button><button data-period="1800">30分</button><button data-period="3600">60分</button><button data-period="86400">日线</button></nav><main><iframe id="chart" title="K线及指标" src="chart/index.html"></iframe><p id="notice" role="status">搜索真实期货合约开始看盘</p></main><script type="module" src="app.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com/huangenxu-prog/FuturesWeb/indicator-library/; frame-src 'self'; object-src 'none'; base-uri 'none'">
+<title>期汇 Web</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><strong class="brand">期汇</strong><button id="favorites-toggle" aria-controls="favorites" aria-expanded="true">自选</button><form id="search" autocomplete="off"><input id="query" aria-label="搜索期货合约" placeholder="搜索品种或合约代码"><div id="results" hidden></div></form><span id="connection" role="status">选择合约</span></header>
+<div class="workspace">
+<aside id="favorites"><div class="favorite-heading"><strong>自选</strong><button id="favorites-collapse" aria-label="收起自选">«</button></div><div id="favorite-list"></div><p id="favorite-message" role="status"></p></aside>
+<div class="chart-workspace">
+<section id="quote"><div class="contract-heading"><strong id="contract">—</strong><button id="favorite-star" aria-label="添加自选" aria-pressed="false" disabled>☆</button></div><b id="last">—</b><span id="change">—</span><span class="fact">开 <b id="open">—</b></span><span class="fact">高 <b id="high">—</b></span><span class="fact">低 <b id="low">—</b></span></section>
+<nav aria-label="K线周期"><button data-period="300">5分</button><button data-period="900" aria-pressed="true">15分</button><button data-period="1800">30分</button><button data-period="3600">60分</button><button data-period="86400">日线</button><label class="indicator-control">主图指标 <select id="main-indicator" aria-label="主图指标"><option value="brt">BRT</option><option value="vzt">Value Zone Trend</option></select></label><span id="indicator-message" role="status"></span></nav>
+<main><iframe id="chart" title="K线及指标" src="chart/index.html"></iframe><p id="notice" role="status">搜索真实期货合约开始看盘</p></main>
+</div>
+</div>
+<script type="module" src="app.js"></script>
+</body></html>
