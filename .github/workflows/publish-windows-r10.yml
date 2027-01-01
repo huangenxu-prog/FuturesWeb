@@ -1,0 +1,42 @@
+name: Publish Windows r10 public preview
+on:
+  push:
+    branches: ['release/windows-r10-public']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download and verify the exact delivered package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' https://api.github.com/repos/huangenxu-prog/FuturesWeb/actions/artifacts/18400381093/zip -o Qihui-Windows-portable-r10.zip
+          echo 'd1c78ded97fd27c753777e206c55e21e3dee253168c6bfd5e4144192d8426944  Qihui-Windows-portable-r10.zip' | sha256sum -c -
+      - name: Publish the authorized preview, not a stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: huangenxu-prog/FuturesWeb
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'EOF'
+          期汇 Windows 64 位便携体验版 r10（非正式稳定版）。
+          
+          下载 ZIP，完整解压至新目录，双击 Qihui.exe，输入自己的快期账号，使用本地浏览器看行情。无须安装 Python，不连接作者服务器，不接交易。
+          
+          - 自选合约保存在本地浏览器，可添加、移除、收起。
+          - 主图 BRT / Value Zone Trend 可切换，副图 MACD 流焰保留。
+          - 从公开指标库分支读取主图指标，BRT/VZT 本地备用。
+          - 原 r9 可执行文件、SDK、行情网关和图表引擎保持不变。r10 未开展真机功能、实时行情验证，请先体验。
+          
+          源码：[r10](https://github.com/huangenxu-prog/FuturesWeb/tree/2d8ce02bd2e7e3f224eb2ade0aeae6fff14608ed)；[指标库](https://github.com/huangenxu-prog/FuturesWeb/tree/indicator-library/indicator-library)。
+          
+          Value Zone Trend © QuantAlgo，CC BY-NC-SA 4.0，仅供非商业分享；BRT © Uptrick，CC BY-SA 4.0；第三方许可随包保留。使用各自授权的快期行情账号，不得对外转发行情。
+          
+          ZIP SHA-256: d1c78ded97fd27c753777e206c55e21e3dee253168c6bfd5e4144192d8426944
+          EOF
+          gh release create windows-r10 Qihui-Windows-portable-r10.zip --target 2d8ce02bd2e7e3f224eb2ade0aeae6fff14608ed --prerelease --title '期汇 Windows r10 体验版' --notes-file notes.md
