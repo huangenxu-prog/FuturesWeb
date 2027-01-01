@@ -1,0 +1,46 @@
+name: Render Windows r10 article screenshot
+on:
+  push:
+    branches: ['preview/windows-r10-screenshot']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Extract the exact released frontend (no live data or credentials)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --header "Authorization: Bearer $GH_TOKEN" --header 'Accept: application/vnd.github+json' https://api.github.com/repos/huangenxu-prog/FuturesWeb/actions/artifacts/18400381093/zip -o r10.zip
+          echo 'd1c78ded97fd27c753777e206c55e21e3dee253168c6bfd5e4144192d8426944  r10.zip' | sha256sum -c -
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          root=Path('preview-render/web')
+          with ZipFile('r10.zip') as z:
+              for n in z.namelist():
+                  if n.startswith('_internal/web/') and not n.endswith('/'):
+                      p=root/n.removeprefix('_internal/web/')
+                      p.parent.mkdir(parents=True,exist_ok=True)
+                      p.write_bytes(z.read(n))
+          PY
+      - name: Install the browser for screenshot rendering
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Render actual application with synthetic illustration data
+        working-directory: preview-render
+        run: python -u capture.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Qihui-r10-real-preview
+          path: preview-render/Qihui-r10-real-preview.png
+          if-no-files-found: error
